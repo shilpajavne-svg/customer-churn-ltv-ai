@@ -1,0 +1,58 @@
+# =====================================================================
+# PROJECT: END-TO-END CUSTOMER CHURN PREDICTION & LTV SYSTEM
+# CATEGORY: ENTERPRISE AI / PREDICTIVE ANALYTICS
+# =====================================================================
+
+import os
+import numpy as np
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.metrics import classification_report, roc_auc_score
+from xgboost import XGBClassifier
+
+def generate_enterprise_data(samples=5000):
+    np.random.seed(42)
+    customer_id = [f"CUST-{i:05d}" for i in range(1, samples + 1)]
+    country = np.random.choice(['United States', 'United Kingdom', 'Germany', 'Singapore', 'Australia'], samples)
+    tenure_months = np.random.randint(1, 72, samples)
+    internet_service = np.random.choice(['Fiber Optic', 'DSL', 'No Service'], samples, p=[0.5, 0.3, 0.2])
+    contract_type = np.random.choice(['Month-to-month', 'One year', 'Two year'], samples, p=[0.4, 0.3, 0.3])
+    monthly_charges = np.random.uniform(20.0, 120.0, samples)
+    
+    support_tickets = np.random.poisson(lam=1.5, size=samples)
+    support_tickets += (internet_service == 'Fiber Optic').astype(int) * 2
+    
+    total_charges = (tenure_months * monthly_charges) * np.random.uniform(0.95, 1.05, samples)
+    churn_prob = np.clip(0.1 + (contract_type == 'Month-to-month').astype(int) * 0.3 + (support_tickets > 3).astype(int) * 0.25, 0.01, 0.99)
+    churned = np.random.binomial(1, churn_prob)
+    
+    return pd.DataFrame({
+        'CustomerID': customer_id, 'Geography': country, 'TenureMonths': tenure_months,
+        'InternetService': internet_service, 'Contract': contract_type, 'MonthlyCharges': np.round(monthly_charges, 2),
+        'TotalCharges': np.round(total_charges, 2), 'SupportTickets': support_tickets, 'Churn': churned
+    })
+
+print("📊 Loading enterprise customer vectors...")
+data = generate_enterprise_data(samples=10000)
+
+X = data.drop(columns=['CustomerID', 'Churn'])
+y = data['Churn']
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42, stratify=y)
+
+preprocessor = ColumnTransformer(transformers=[
+    ('num', StandardScaler(), ['TenureMonths', 'MonthlyCharges', 'TotalCharges', 'SupportTickets']),
+    ('cat', OneHotEncoder(handle_unknown='ignore'), ['Geography', 'InternetService', 'Contract'])
+])
+
+model_pipeline = Pipeline(steps=[
+    ('preprocessor', preprocessor),
+    ('classifier', XGBClassifier(n_estimators=100, learning_rate=0.05, max_depth=5, random_state=42, eval_metric='logloss'))
+])
+
+model_pipeline.fit(X_train, y_train)
+y_pred = model_pipeline.predict(X_test)
+print("\n📈 AI MODEL PERFORMANCE REPORT:")
+print(classification_report(y_test, y_pred))
